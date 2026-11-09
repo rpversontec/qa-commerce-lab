@@ -108,3 +108,36 @@ def test_leer_fallas_de_un_reporte_junit(tmp_path):
 
     assert fallas == [c.Falla("tests/web/test_regresion_nocturna.py::test_subtotal_con_tres_teclados",
                               "AssertionError: esperado $3,987.00", "detalle")]
+
+
+# ---------- Herramientas del Lab 8.2 ----------
+
+def test_buscar_requisito():
+    texto = c.buscar_requisito("RN-08")
+    assert "$999.00" in texto
+
+
+def test_buscar_requisito_inexistente():
+    assert c.buscar_requisito("RN-99").startswith("No hay líneas")
+
+
+def test_reejecutar_cuenta_las_pasadas():
+    resultados = iter([True, False, True])
+
+    texto = c.reejecutar("tests/web/test_x.py::test_y", 3, ejecutor=lambda _: next(resultados))
+
+    assert texto.endswith("pasó 2 de 3 ejecuciones.")
+
+
+@pytest.mark.parametrize("prueba", ["tests/x.py::t; rm -rf /", "--version", "app/main.py::x", "tests/x.py"])
+def test_reejecutar_solo_acepta_nodeids_de_pruebas(prueba):
+    def no_debe_ejecutarse(_):
+        raise AssertionError("se intentó ejecutar algo no válido")
+
+    assert c.reejecutar(prueba, 1, ejecutor=no_debe_ejecutarse).startswith("Prueba no válida")
+
+
+def test_reejecutar_limita_las_repeticiones():
+    llamadas = []
+    c.reejecutar("tests/web/test_x.py::test_y", 50, ejecutor=lambda p: llamadas.append(p) or True)
+    assert len(llamadas) == 5

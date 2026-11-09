@@ -14,6 +14,7 @@ El modelo nunca ejecuta nada por su cuenta: pide una herramienta, este programa 
 import json
 import os
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -51,9 +52,33 @@ HERRAMIENTAS = [
             "additionalProperties": False,
         },
     },
-    # TODO Lab 8.2: esquema de buscar_requisito(identificador) para leer docs/requisitos.md.
-    # TODO Lab 8.2: esquema de reejecutar(prueba, veces) para detectar inestabilidad.
-    #   Con strict: True, todos los campos van en "required" y "additionalProperties": False.
+    {
+        "type": "function",
+        "name": "buscar_requisito",
+        "description": "Devuelve las líneas de docs/requisitos.md que mencionan un identificador (HU-07, CA-09.2, RN-08, RNF-04...).",
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": {"identificador": {"type": "string"}},
+            "required": ["identificador"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "type": "function",
+        "name": "reejecutar",
+        "description": "Ejecuta una prueba varias veces y dice cuántas pasó. Sirve para detectar inestabilidad.",
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "prueba": {"type": "string", "description": "Nodeid de pytest, por ejemplo tests/web/test_carrito.py::test_x"},
+                "veces": {"type": "integer", "description": "Entre 1 y 5"},
+            },
+            "required": ["prueba", "veces"],
+            "additionalProperties": False,
+        },
+    },
     {
         "type": "function",
         "name": "clasificar",
@@ -109,14 +134,27 @@ def leer_archivo(ruta: str, desde: int, hasta: int) -> str:
     return "\n".join(f"{n}: {lineas[n - 1]}" for n in range(desde, hasta + 1))
 
 
-# TODO Lab 8.2: buscar_requisito(identificador) -> str
-#   Las líneas de docs/requisitos.md que mencionan el identificador (o un aviso si no hay).
-# TODO Lab 8.2: reejecutar(prueba, veces) -> str
-#   Valida que prueba sea un nodeid de tests/ (usa NODEID: nada de comandos arbitrarios),
-#   limita veces a 5, ejecuta pytest y devuelve "pasó X de N ejecuciones".
+def buscar_requisito(identificador: str) -> str:
+    patron = re.compile(rf"\b{re.escape(identificador)}\b")
+    lineas = [l for l in (RAIZ / "docs" / "requisitos.md").read_text(encoding="utf-8").splitlines() if patron.search(l)]
+    return "\n".join(lineas[:20]) or f"No hay líneas con {identificador} en docs/requisitos.md."
 
 
-EJECUTORES = {"leer_archivo": leer_archivo}  # TODO Lab 8.2: registrar las herramientas nuevas
+def ejecutar_pytest(prueba: str) -> bool:
+    res = subprocess.run([sys.executable, "-m", "pytest", prueba, "-q", "-p", "no:cacheprovider"],
+                         cwd=RAIZ, capture_output=True, text=True)
+    return res.returncode == 0
+
+
+def reejecutar(prueba: str, veces: int, ejecutor=ejecutar_pytest) -> str:
+    if not NODEID.match(prueba):
+        return f"Prueba no válida: {prueba}. Usa un nodeid como tests/web/test_x.py::test_y."
+    veces = min(max(1, veces), 5)
+    pasadas = sum(ejecutor(prueba) for _ in range(veces))
+    return f"{prueba}: pasó {pasadas} de {veces} ejecuciones."
+
+
+EJECUTORES = {"leer_archivo": leer_archivo, "buscar_requisito": buscar_requisito, "reejecutar": reejecutar}
 
 
 # ---------- El ciclo de tool calling ----------
