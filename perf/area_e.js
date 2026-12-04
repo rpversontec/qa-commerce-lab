@@ -1,0 +1,48 @@
+// Componente 8 de la integradora · Área E (Órdenes) · solución de referencia
+//
+// Uso (con la app corriendo en http://localhost:8000, y SOLO este escenario a la vez):
+//   k6 run --summary-export perf/resultados/area_e.json perf/area_e.js
+//
+// SLO de referencia: p95 < 300 ms y menos de 1% de errores, con 5 consultas del historial por segundo.
+// Medición del instructor (4 dic 2026, k6 v2.3.0, 1 min, base de datos en C:/cursos): p95 12 ms, 0% de errores.
+import http from 'k6/http';
+import { check } from 'k6';
+
+const BASE_URL = __ENV.BASE_URL || 'http://localhost:8000';
+const JSON_H = { 'Content-Type': 'application/json' };
+
+export const options = {
+  summaryTrendStats: ['avg', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
+  scenarios: {
+    ordenes: {
+      executor: 'constant-arrival-rate', // modelo abierto
+      exec: 'ordenes',
+      rate: 5,
+      timeUnit: '1s',
+      duration: '1m',
+      preAllocatedVUs: 10,
+      maxVUs: 50,
+    },
+  },
+  thresholds: {
+    http_req_failed: ['rate<0.01'],
+    'http_req_duration{endpoint:ordenes}': ['p(95)<300'],
+  },
+};
+
+// Inicia sesión una sola vez, antes de la carga. Usuarios del seed (contraseña Password123).
+function iniciarSesion(email) {
+  const res = http.post(`${BASE_URL}/api/auth/login`, JSON.stringify({ email, password: 'Password123' }), { headers: JSON_H });
+  check(res, { 'setup: login 200': (r) => r.status === 200 });
+  return res.json('token');
+}
+const conToken = (token, endpoint) => ({ headers: { ...JSON_H, Authorization: `Bearer ${token}` }, tags: { endpoint } });
+
+export function setup() {
+  return { token: iniciarSesion('luis.perez@example.com') }; // Luis tiene órdenes en el seed
+}
+
+export function ordenes(data) {
+  const res = http.get(`${BASE_URL}/api/orders`, conToken(data.token, 'ordenes'));
+  check(res, { 'ordenes 200': (r) => r.status === 200 });
+}
